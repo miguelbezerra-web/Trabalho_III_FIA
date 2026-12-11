@@ -2,7 +2,7 @@
 
 **Disciplina:** Fundamentos de Inteligência Artificial (ICOMP/UFAM — 2026)  
 **Professor:** Edjard Mota  
-**Entrega:** Até 17 de dezembro de 2026 via GitHub  
+**Entrega:** Até 17/12/2026 via GitHub  
 
 ---
 
