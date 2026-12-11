@@ -10,8 +10,8 @@
 
 | Membro | Responsabilidade Principal |
 | :--- | :--- |
-| **[Nome do Membro 1]** | **Parte 1 — LTN:** Regras fuzzy (R2–R4), treino por gradiente, benchmark e análise de erros. |
-| **[Nome do Membro 2]** | **Parte 2 — LBM:** Função de energia $E_{LBM}(x)$, *Simulated Annealing* (Metropolis-Hastings), benchmark e análise teórica. |
+| **[Miguel Bezerra]** | **Parte 1 — LTN:** Regras fuzzy (R2–R4), treino por gradiente, benchmark e análise de erros. |
+| **[Maria Eduarda Carmim]** | **Parte 2 — LBM:** Função de energia $E_{LBM}(x)$, *Simulated Annealing* (Metropolis-Hastings), benchmark e análise teórica. |
 | **[Nome do Membro 3]** | **Parte 3 — MaxSAT:** Laço de reparo, heurísticas (`degree`, `random`, `greedy`) e geração dos 3 *traces* completos. |
 | **Todos os Membros** | Codificação inicial da Base de Conhecimento (R1–R5), comparação direta LTN × LBM e revisão final. |
 
