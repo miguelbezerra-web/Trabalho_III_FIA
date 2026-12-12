@@ -1,112 +1,229 @@
-# Trabalho 3: Raciocínio em NeSy AI — Sudoku 4×4 com LTN, LBM e MaxSAT
+# Trabalho 3 — Raciocínio em NeSy AI: Sudoku 4x4 com LTN, LBM e MaxSAT
 
-**Disciplina:** Fundamentos de Inteligência Artificial (ICOMP/UFAM — 2026)  
-**Professor:** Edjard Mota  
-**Entrega:** Até 17/12/2026 via GitHub  
+**Disciplina:** Inteligência Artificial Neuro-Simbólica
+**Professor:** Edjard Mota — ICOMP/UFAM
+**Prazo:** 3 semanas (ver ENUNCIADO.pdf)
 
----
-
-## 👥 Equipe e Divisão de Tarefas
-
-| Membro | Responsabilidade Principal |
-| :--- | :--- |
-| **Miguel Bezerra** | **Parte 1 — LTN:** Regras fuzzy (R2–R4), treino por gradiente, benchmark e análise de erros. |
-| **Maria Eduarda Carmim** | **Parte 2 — LBM:** Função de energia $E_{LBM}(x)$, *Simulated Annealing* (Metropolis-Hastings), benchmark e análise teórica. |
-| **[Nome do Membro 3]** | **Parte 3 — MaxSAT:** Laço de reparo, heurísticas (`degree`, `random`, `greedy`) e geração dos 3 *traces* completos. |
-| **Todos os Membros** | Codificação inicial da Base de Conhecimento (R1–R5), comparação direta LTN × LBM e revisão final. |
+Este é um template. Faça fork e entregue o link do seu repositório GitHub.
 
 ---
 
-## 📋 Visão Geral do Projeto
+## O que é este trabalho
 
-Este repositório implementa e compara três paradigmas de raciocínio Neuro-Simbólico (NeSy AI) aplicados à resolução do **Sudoku 4×4** sobre uma mesma Base de Conhecimento proposicional (64 variáveis booleanas e 448 cláusulas estruturais + pistas iniciais):
+O material da disciplina apresenta o Sudoku como exemplo de raciocínio em
+NeSy AI (slides 7–15), mostra que RBM é um modelo generativo (slide 16) e
+que LBM estende RBM com restrições lógicas (slides 18–19).
 
-1. **LTN (*Logic Tensor Networks*):** Raciocínio contínuo por diferenciação (otimização via gradiente sobre graus de verdade *fuzzy*).
-2. **LBM (*Logical Boltzmann Machines*):** Raciocínio generativo por amostragem via *Simulated Annealing* (Metropolis-Hastings) sobre uma distribuição de energia enviesada pelas cláusulas lógicas.
-3. **MaxSAT Repair:** Raciocínio simbólico de reparo que identifica cláusulas violadas e relaxa pistas inconsistentes usando as heurísticas `degree`, `random` e `greedy`.
+Você deve implementar e comparar **três formas de raciocinar** sobre a
+mesma base de conhecimento (as regras do Sudoku):
+
+1. **LTN** — raciocínio por diferenciação (gradiente).
+2. **LBM** — raciocínio por amostragem (SA). Como LBM estende um RBM
+   (modelo generativo), ele gera soluções.
+3. **MaxSAT repair** — raciocínio simbólico sobre a KB: quando LTN ou
+   LBM ficam presos, o MaxSAT identifica quais pistas relaxar e
+   re-invoca o solver.
 
 ---
 
-## 📂 Estrutura do Repositório
+## Escopo
 
-```text
-.
+- Sudoku 4x4 (16 células, 4 blocos 2x2, valores 1–4).
+- 64 variáveis proposicionais x[r,c,k].
+- KB com 448 cláusulas base (+ uma unitária por célula pré-preenchida).
+
+---
+
+## Instalação
+
+Requer Python 3.10+.
+
+```bash
+python3.10 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+No Windows, o comando de ativação é:
+
+```bash
+.venv\Scripts\activate
+```
+
+---
+
+## Verificação rápida da instalação
+
+Com o ambiente virtual ativo, execute:
+
+```bash
+python -m sudoku.kb
+```
+
+Deve aparecer um `NotImplementedError` — **isso é o esperado**, porque as
+funções ainda são stubs vazios que você vai implementar. Se aparecer esse
+erro, sua instalação está correta.
+
+---
+
+## Estrutura do repositório
+
+```
+trabalho3-sudoku/
+├── README.md                        ← este arquivo (atualize ao terminar)
+├── ENUNCIADO.tex / .pdf             ← enunciado completo
+├── requirements.txt
+├── .gitignore
 ├── docs/
-│   └── ANALISE.md           # Relatório analítico (>= 1200 palavras), traces e comparação direta (Seção 3.1)
-├── data/                    # Instâncias de teste (Fácil, Médio, Difícil - 10 tabuleiros cada)
-├── src/
-│   ├── kb.py                # Codificação da Base de Conhecimento (Regras R1-R5)
-│   ├── ltn_solver.py        # Implementação do solver via Logic Tensor Networks
-│   ├── lbm_solver.py        # Implementação da energia LBM e Simulated Annealing
-│   ├── maxsat_repair.py     # Laço de reparo MaxSAT e heurísticas (degree, random, greedy)
-│   └── benchmark.py         # Script de execução do protocolo experimental
-├── sudoku_9x9/              # [Opcional/Bônus] Extensão para Sudoku 9x9
-├── relatorio.pdf            # [Opcional/Bônus] Relatório formatado no padrão SBC (<= 6 páginas)
-├── requirements.txt         # Dependências do projeto (LTNtorch, numpy, etc.)
-└── README.md
+│   ├── teoria.md                    ← leitura obrigatória
+│   ├── neurosymbolic_resumo.md      ← resumo de NeSy AI
+│   └── ANALISE.md                   ← template que você preenche (entrega)
+├── sudoku/
+│   ├── __init__.py
+│   ├── kb.py                        ← cláusulas R1–R5 (TODO)
+│   ├── ltn_solver.py                ← solucionador LTN (TODO em R2–R4)
+│   ├── lbm_solver.py                ← solucionador LBM (TODO)
+│   ├── maxsat_repair.py             ← laço MaxSAT (TODO)
+│   ├── experiments.py               ← reprodução dos experimentos (TODO)
+│   └── _grader.py                   ← NÃO MODIFICAR (uso do professor)
+└── data/
+    └── sample_boards.csv            ← 6 tabuleiros de exemplo
 ```
 
 ---
 
-## ⚙️ Instalação e Configuração
+## Validação cruzada com SAT solver (opcional, recomendado)
 
-1. Clone este repositório:
-   ```bash
-   git clone [https://github.com/](https://github.com/)[SEU-USUARIO]/[NOME-DO-REPO].git
-   cd [NOME-DO-REPO]
-   ```
+A função `write_cnf` em `sudoku/kb.py` exporta sua KB para o formato
+DIMACS CNF, que qualquer SAT solver entende. Isso serve para **validar
+sua KB de forma independente** do `_grader.py`: se o Minisat disser
+`SATISFIABLE`, sua KB está correta.
 
-2. Crie um ambiente virtual e instale as dependências:
-   ```bash
-   python -m venv venv
-   source venv/bin/activate  # Linux/macOS
-   # venv\Scripts\activate   # Windows
+### Como rodar
 
-   pip install -r requirements.txt
-   ```
+**Passo 1 — Gerar o arquivo `.cnf` a partir do seu tabuleiro**
+
+Abra o terminal na raiz do projeto e execute:
+
+```bash
+python3 -c "
+from sudoku.kb import build_kb, write_cnf
+board = [[1,0,0,0],[0,0,4,0],[0,3,0,0],[0,0,0,2]]
+kb = build_kb(board)
+write_cnf(kb, 'sudoku.cnf')
+print(f'KB gerada com {len(kb)} cláusulas')
+"
+```
+
+Isso cria o arquivo `sudoku.cnf` na raiz do projeto.
+
+**Passo 2 — Instalar um SAT solver (uma vez só)**
+
+No macOS (via Homebrew):
+
+```bash
+brew install minisat
+```
+
+No Linux (Ubuntu/Debian):
+
+```bash
+sudo apt install minisat
+```
+
+Alternativa em Python (funciona em qualquer sistema):
+
+```bash
+pip install python-sat
+```
+
+**Passo 3 — Rodar o solver no arquivo `.cnf`**
+
+Com Minisat:
+
+```bash
+minisat sudoku.cnf resultado.txt
+```
+
+Saída esperada:
+
+```
+SATISFIABLE
+```
+
+Ou, se usar `python-sat`:
+
+```bash
+python3 -c "
+from pysat.solvers import Minisat22
+with open('sudoku.cnf') as f:
+    lines = [l for l in f if not l.startswith('p') and not l.startswith('c')]
+with Minisat22(bootstrap_with=[[int(x) for x in l.split()[:-1]] for l in lines]) as s:
+    print('SATISFIABLE' if s.solve() else 'UNSATISFIABLE')
+"
+```
+
+### Interpretando o resultado
+
+| Resposta | Significado |
+|---|---|
+| `SATISFIABLE` | Sua KB está correta e o tabuleiro tem solução |
+| `UNSATISFIABLE` | Sua KB tem erro (regra mal codificada) OU o tabuleiro é inconsistente |
+
+Se o `_grader.py` disser OK mas o Minisat disser `UNSATISFIABLE`,
+há um bug na sua KB.
+
+### Onde encaixar no seu código
+
+Se quiser integrar no `experiments.py`, adicione ao final de `run_one`:
+
+```python
+from sudoku.kb import write_cnf
+write_cnf(build_kb(board), f"sudoku_{board_idx}.cnf")
+```
+
+Isso salva um `.cnf` por instância, útil para debug.
 
 ---
 
-## 🚀 Como Executar
+## Como rodar os experimentos
 
-### 1. Executar um Solver Individual
+Depois de implementar tudo, execute a partir da raiz do projeto:
+
 ```bash
-# Resolver instância usando LTN
-python src/benchmark.py --solver ltn --difficulty facil --seed 42
-
-# Resolver instância usando LBM (Simulated Annealing)
-python src/benchmark.py --solver lbm --difficulty facil --seed 42
+python -m sudoku.experiments \
+    --benchmark data/sample_boards.csv \
+    --out results.csv \
+    --methods ltn lbm ltn+maxsat lbm+maxsat \
+    --timeout 120
 ```
 
-### 2. Executar Solver com Reparo MaxSAT
-```bash
-# Heurísticas disponíveis: degree, random, greedy
-python src/benchmark.py --solver ltn --repair maxsat --heuristic degree --seed 42
-python src/benchmark.py --solver lbm --repair maxsat --heuristic greedy --seed 42
-```
-
-### 3. Rodar o Protocolo Experimental Completo (30 instâncias × 3 sementes)
-```bash
-python src/benchmark.py --run-all --seeds 42 123 999
-```
+Isso gera `results.csv` com uma linha por (tabuleiro × método).
 
 ---
 
-## 📊 Resultados Experimentais
+## Entregáveis (no seu repositório GitHub)
 
-*(Tabelas a serem preenchidas após a execução dos experimentos na Semana 3)*
+1. Código com **todos os `TODO`/`NotImplementedError` resolvidos**.
+2. `docs/ANALISE.md` preenchido (≥ 1200 palavras).
+3. `README.md` **atualizado** com:
+   - instruções de reprodução dos seus experimentos;
+   - tabela com os resultados obtidos;
+   - link para o vídeo de demonstração (opcional).
+4. (Opcional, +5%) `relatorio.pdf` ≤ 6 páginas, formato SBC.
 
-### Desempenho Geral por Método e Dificuldade (10 instâncias por nível)
+---
 
-| Método / Heurística | Dificuldade | Taxa de Solução (%) | Tempo Médio (s) | Iterações Médias | Violações Residuais | Nº Médio de Reparos |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **LTN (Puro)** | Fácil | - | - | - | - | N/A |
-| **LTN (Puro)** | Médio | - | - | - | - | N/A |
-| **LTN (Puro)** | Difícil | - | - | - | - | N/A |
-| **LBM (Puro)** | Fácil | - | - | - | - | N/A |
-| **LBM (Puro)** | Médio | - | - | - | - | N/A |
-| **LBM (Puro)** | Difícil | - | - | - | - | N/A |
-| **MaxSAT (`degree`)** | Fácil / Médio / Difícil | - | - | - | - | - |
-| **MaxSAT (`random`)** | Fácil / Médio / Difícil | - | - | - | - | - |
-| **MaxSAT (`greedy`)** | Fácil / Médio / Difícil | - | - | - | - | - |
+## Equipes
 
+- **3 a 6 pessoas**.
+- Um repositório por equipe.
+- O `ANALISE.md` deve indicar **quem escreveu qual seção**.
+- Discussão entre equipes é permitida; **compartilhar código é proibido**.
+
+---
+
+## Dúvidas
+
+- Abra uma **issue** no repositório da disciplina.
+- Ou mande e-mail para `edjard@icomp.ufam.edu.br`.
