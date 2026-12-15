@@ -18,169 +18,151 @@ class LogicalBoltzmannMachine:
         self.clauses = clauses
         self.lam = lam
         self._clause_idx = self._precompute()
-
-        # Índice invertido: variável (0..63) -> índices das cláusulas onde aparece
-        self._var_to_clauses: List[List[int]] = [[] for _ in range(N * N * N)]
-        for ci, cl in enumerate(self._clause_idx):
-            for idx0, _ in cl:
-                self._var_to_clauses[idx0].append(ci)
+        # índice invertido: variável -> cláusulas em que aparece (SA incremental)
+        self._var_clauses = [[] for _ in range(N ** 3)]
+        for i, lits in enumerate(self._clause_idx):
+            for idx, _ in lits:
+                self._var_clauses[idx].append(i)
 
     def _precompute(self):
         """Para cada cláusula, lista de (idx0, sign)."""
-        return [
-            [(var_index(r, c, k) - 1, sign) for (r, c, k, sign) in cl]
-            for cl in self.clauses
-        ]
+        return [[(var_index(r, c, k) - 1, sign) for (r, c, k, sign) in cl]
+                for cl in self.clauses]
 
     def clause_violation(self, x: np.ndarray, i: int) -> float:
-        """phi_i(x) = PROD (1 - val_x(l))."""
-        prod = 1.0
-        for idx0, sign in self._clause_idx[i]:
-            val = float(x[idx0]) if sign == +1 else (1.0 - float(x[idx0]))
-            prod *= (1.0 - val)
-        return prod
+        """phi_i(x) = PROD_l (1 - val_x(l)); val(x_j)=x_j, val(NOT x_j)=1-x_j."""
+        phi = 1.0
+        for idx, sign in self._clause_idx[i]:
+            val = x[idx] if sign > 0 else 1.0 - x[idx]
+            phi *= 1.0 - val
+        return phi
 
     def energy(self, x: np.ndarray) -> float:
         """E(x) = lambda * SUM_i phi_i(x)."""
-        return self.lam * sum(
-            self.clause_violation(x, i) for i in range(len(self.clauses))
-        )
+        return self.lam * sum(self.clause_violation(x, i)
+                              for i in range(len(self.clauses)))
 
     def n_violations(self, x: np.ndarray) -> int:
-        """Número de cláusulas violadas."""
-        return sum(
-            1 for i in range(len(self.clauses)) if self.clause_violation(x, i) > 1e-9
-        )
+        """Número de cláusulas com phi_i > 0 (violadas)."""
+        return sum(1 for i in range(len(self.clauses))
+                   if self.clause_violation(x, i) > 1e-9)
 
-    def sample(self, x_init, n_steps=20_000, tau_init=5.0, tau_final=0.05,
-               rng=None):
-        """SA com Metropolis-Hastings. Retorna (best_x, best_energy, trace).
-        O trace é lista de (step, energy, n_viol)."""
-        gen = _as_rng(rng)
-        x = np.array(x_init, dtype=np.int8).copy()
+    def sample(self, x_init, n_steps=3_000, tau_init=6.0, tau_final=2.0,
+               rng=None, trace_every=100, p_cell=0.9):
+        """SA com Metropolis-Hastings. Retorna (best_x, best_energy, trace);
+        trace = [(step, energy, n_viol)].
 
-        n_clauses = len(self.clauses)
-        phis = np.array(
-            [self.clause_violation(x, i) for i in range(n_clauses)],
-            dtype=np.float64,
-        )
-        curr_viol = int(np.sum(phis > 1e-9))
-        curr_energy = self.lam * float(np.sum(phis))
+        Proposta (mistura de dois núcleos simétricos, logo MH continua válido):
+        - com prob. 1-p_cell: flip de 1 bit (como no enunciado);
+        - com prob. p_cell : sorteia uma célula e um valor k e a deixa
+            one-hot em k (troca de valor da célula, 2 bits de uma vez).
+        Aceita x' com prob. min(1, exp(-(E(x')-E(x))/tau))."""
+        rng = _as_rng(rng)
+        x = [int(v) for v in x_init]                       # estado binário
+        ci, vc = self._clause_idx, self._var_clauses
 
-        best_x = x.copy()
-        best_energy = curr_energy
-        best_viol = curr_viol
+        def phi(j):                                         # phi binário: 1 se violada
+            for idx, s in ci[j]:
+                if (x[idx] == 1) == (s > 0):
+                    return 0
+            return 1
 
-        tau = float(tau_init)
-        rho = (tau_final / tau_init) ** (1.0 / max(n_steps, 1))
-        log_every = max(1, n_steps // 10)
-        trace = [(0, float(curr_energy), int(curr_viol))]
-
-        for step in range(1, n_steps + 1):
-            if best_energy <= 1e-12:
-                if trace[-1][0] != step - 1:
-                    trace.append((step - 1, 0.0, 0))
-                break
-
-            idx = int(gen.integers(0, len(x)))
-            old_bit = x[idx]
-            x[idx] = 1 - old_bit
-
-            affected = self._var_to_clauses[idx]
-            old_sub_phi = float(np.sum(phis[affected]))
-            new_sub = np.array(
-                [self.clause_violation(x, ci) for ci in affected],
-                dtype=np.float64,
-            )
-            new_sub_phi = float(np.sum(new_sub))
-            delta_e = self.lam * (new_sub_phi - old_sub_phi)
-
-            if delta_e <= 0.0 or gen.random() < math.exp(-delta_e / tau):
-                old_sub_v = int(np.sum(phis[affected] > 1e-9))
-                new_sub_v = int(np.sum(new_sub > 1e-9))
-                phis[affected] = new_sub
-                curr_energy += delta_e
-                curr_viol += (new_sub_v - old_sub_v)
-
-                if curr_energy < best_energy:
-                    best_energy = curr_energy
-                    best_viol = curr_viol
-                    best_x = x.copy()
-            else:
-                x[idx] = old_bit
-
-            if step % log_every == 0 or step == n_steps:
-                trace.append((step, float(best_energy), int(best_viol)))
-
+        phis = [phi(j) for j in range(len(ci))]
+        n_viol = sum(phis)
+        E = self.lam * n_viol
+        best_x, best_E = list(x), E
+        rho = (tau_final / tau_init) ** (1.0 / max(1, n_steps))
+        tau = tau_init
+        # células livres = sem cláusula unitária (R5); o movimento de célula
+        # só as sorteia (conjunto fixo -> proposta continua simétrica)
+        clue_cells = {(cl[0][0], cl[0][1]) for cl in self.clauses if len(cl) == 1}
+        free = [(r - 1) * N + (c - 1) for r in range(1, N + 1)
+                for c in range(1, N + 1) if (r, c) not in clue_cells]
+        if not free:
+            p_cell = 0.0
+            free = [0]
+        kinds = rng.random(n_steps) < p_cell
+        bits = rng.integers(0, len(x), size=n_steps)
+        cells = np.array(free)[rng.integers(0, len(free), size=n_steps)]
+        vals = rng.integers(0, N, size=n_steps)
+        us = rng.random(n_steps)
+        trace = [(0, E, n_viol)]
+        for t in range(1, n_steps + 1):
+            if kinds[t - 1]:                                # troca de valor da célula
+                base = int(cells[t - 1]) * N
+                flips = [base + k for k in range(N)
+                         if x[base + k] != (1 if k == vals[t - 1] else 0)]
+            else:                                           # flip de 1 bit
+                flips = [int(bits[t - 1])]
+            if flips:
+                for i in flips:
+                    x[i] ^= 1
+                touched = {j for i in flips for j in vc[i]}
+                new = [(j, phi(j)) for j in touched]
+                d_viol = sum(p - phis[j] for j, p in new)
+                dE = self.lam * d_viol
+                if dE <= 0 or us[t - 1] < math.exp(-dE / tau):
+                    for j, p in new:
+                        phis[j] = p
+                    n_viol += d_viol
+                    E += dE
+                    if E < best_E:
+                        best_x, best_E = list(x), E
+                else:
+                    for i in flips:                         # rejeita: desfaz
+                        x[i] ^= 1
             tau = max(tau_final, rho * tau)
-
-        return best_x, float(best_energy), trace
-
-    def solve(self, board, n_restarts=3, n_steps=20_000, seed=0) -> dict:
-        """Retorna dict com 'x', 'board', 'energy', 'n_viol', 'trace'."""
-        gen = _as_rng(seed)
-        is_empty = all(board[r][c] == 0 for r in range(N) for c in range(N))
-        noise = 0.25 if is_empty else 0.1
-
-        tau_i = max(5.0, self.lam * 1.2)
-        tau_f = max(0.05, self.lam * 0.05)
-
-        best_x = None
-        best_energy = float("inf")
-        best_trace = []
-
-        for _ in range(n_restarts):
-            x_init = board_to_state(board, noise=noise, rng=gen)
-            cand_x, cand_energy, cand_trace = self.sample(
-                x_init, n_steps=n_steps, tau_init=tau_i, tau_final=tau_f, rng=gen
-            )
-            if cand_energy < best_energy:
-                best_x = cand_x
-                best_energy = cand_energy
-                best_trace = cand_trace
-            if best_energy <= 1e-12:
+            if t % trace_every == 0:
+                trace.append((t, E, n_viol))
+            if best_E <= 0:                                 # energia 0 = KB satisfeita
+                if trace[-1][0] != t:
+                    trace.append((t, E, n_viol))
                 break
+        return np.array(best_x), best_E, trace
 
-        sol_board = state_to_board(best_x, board)
-        n_viol = self.n_violations(best_x)
-        return {
-            "x": best_x,
-            "board": sol_board,
-            "energy": float(best_energy),
-            "n_viol": int(n_viol),
-            "trace": best_trace,
-        }
+    def solve(self, board, n_restarts=30, n_steps=3_000, seed=0) -> dict:
+        """Várias execuções curtas de SA (reinícios com ruído novo); devolve a de
+        menor energia e para na primeira com E=0. Muitos reinícios curtos rendem
+        mais que poucas execuções longas (ver ANALISE.md)."""
+        rng = np.random.default_rng(seed)
+        best = None
+        for rs in range(n_restarts):
+            x0 = board_to_state(board, rng=rng)
+            x, E, tr = self.sample(x0, n_steps=n_steps, rng=rng)
+            if best is None or E < best["energy"]:
+                best = {"x": x, "energy": E, "trace": tr, "restart": rs}
+            if best["energy"] <= 0:
+                break
+        best["board"] = state_to_board(best["x"], board)
+        best["n_viol"] = self.n_violations(best["x"])
+        best["n_restarts_used"] = best["restart"] + 1
+        return best
 
 
 def board_to_state(board, noise=0.1, rng=None):
-    """Tabuleiro 4x4 -> x (64,) com ruído Bernoulli."""
-    gen = _as_rng(rng)
-    x = np.zeros(N * N * N, dtype=np.int8)
-
+    """Tabuleiro 4x4 -> x (64,): one-hot das pistas + ruído Bernoulli(noise)."""
+    rng = _as_rng(rng)
+    x = np.zeros(N ** 3, dtype=int)
     for r in range(1, N + 1):
         for c in range(1, N + 1):
-            val = int(board[r - 1][c - 1])
-            if val != 0:
-                x[var_index(r, c, val) - 1] = 1
-            else:
-                rand_k = int(gen.integers(1, N + 1))
-                x[var_index(r, c, rand_k) - 1] = 1
-
-    if noise > 0.0:
-        flips = (gen.random(N * N * N) < noise).astype(np.int8)
-        x = np.bitwise_xor(x, flips)
-
+            if board[r - 1][c - 1] != 0:
+                x[var_index(r, c, board[r - 1][c - 1]) - 1] = 1
+    flip = rng.random(x.size) < noise
+    x[flip] = 1 - x[flip]
     return x
 
 
 def state_to_board(x, original):
-    """x (64,) -> tabuleiro 4x4 preservando fixas."""
+    """x (64,) -> tabuleiro 4x4. Pistas originais são preservadas; nas demais
+    células pega-se o primeiro k com x=1 (0 se nenhum)."""
     board = [[0] * N for _ in range(N)]
     for r in range(1, N + 1):
         for c in range(1, N + 1):
             if original[r - 1][c - 1] != 0:
-                board[r - 1][c - 1] = int(original[r - 1][c - 1])
-            else:
-                vals = [x[var_index(r, c, k) - 1] for k in range(1, N + 1)]
-                board[r - 1][c - 1] = int(np.argmax(vals)) + 1
+                board[r - 1][c - 1] = original[r - 1][c - 1]
+                continue
+            for k in range(1, N + 1):
+                if x[var_index(r, c, k) - 1] > 0.5:
+                    board[r - 1][c - 1] = k
+                    break
     return board
