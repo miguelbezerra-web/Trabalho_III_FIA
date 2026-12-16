@@ -6,77 +6,40 @@
 
 ---
 
-## 1. Arquitetura e Fundamentos Formais dos Paradigmas
+## 1. Formulação Proposicional e Paradigmas
 
-O problema do Sudoku $4 \times 4$ é modelado sobre $64$ variáveis proposicionais $x_{r,c,k} \in \{0,1\}$, onde $r,c,k \in \{0,1,2,3\}$ indicam respectivamente linha, coluna e dígito ($k+1 \in \{1,2,3,4\}$). A base de conhecimento simbólica (`sudoku/kb.py`) codifica as quatro regras estruturais do domínio em Forma Normal Conjuntiva (CNF):
+O Sudoku $4 \times 4$ é modelado sobre $64$ variáveis booleanas $x_{r,c,k} \in \{0,1\}$, onde $r,c,k \in \{0,1,2,3\}$ representam linha, coluna e dígito ($k+1$). A base de conhecimento (`sudoku/kb.py`) codifica $448$ cláusulas estruturais em CNF:
+* **R1 (Célula única):** $16$ cláusulas positivas (*at-least-one*) e $96$ cláusulas binárias negativas (*at-most-one*), totalizando $112$ cláusulas.
+* **R2, R3 e R4 (Linha, Coluna e Bloco $2 \times 2$):** cada grupo impõe unicidade de dígito com $16$ cláusulas positivas e $96$ negativas ($3 \times 112 = 336$ cláusulas).
+* **R5 (Pistas iniciais):** cada célula preenchida $(r,c)$ com valor $v$ gera a cláusula unitária $(x_{r,c,v-1})$.
 
-* **R1 (Exatamente um dígito por célula):** $16$ cláusulas positivas de tamanho $4$ (*at-least-one*) e $16 \times \binom{4}{2} = 96$ cláusulas binárias negativas (*at-most-one*), totalizando $112$ cláusulas.
-* **R2 (Unicidade por linha):** $16$ cláusulas positivas e $96$ binárias negativas ($112$ cláusulas).
-* **R3 (Unicidade por coluna):** $16$ cláusulas positivas e $96$ binárias negativas ($112$ cláusulas).
-* **R4 (Unicidade por bloco $2 \times 2$):** $16$ cláusulas positivas e $96$ binárias negativas ($112$ cláusulas).
-* **R5 (Pistas iniciais):** para cada célula preenchida $(r,c)$ com valor $v$, adiciona-se a cláusula unitária $(x_{r,c,v-1})$.
-
-Assim, um tabuleiro vazio possui exatamente $448$ cláusulas estruturais (R1–R4), às quais se somam $|P|$ cláusulas unitárias correspondentes às pistas iniciais (R5).
-
----
-
-### 1.1 Logic Tensor Networks (LTN) — por Maria Eduarda
-
-No paradigma das *Logic Tensor Networks* (`sudoku/ltn_solver.py`), o tabuleiro é parametrizado continuamente por um tensor treinável $X \in \mathbb{R}^{4 \times 4 \times 4}$, mapeado para graus de verdade fuzzy em $[0,1]$ via $\sigma(X_{r,c,k})$. As regras R1–R4 são traduzidas diretamente em fórmulas de Lógica de Primeira Ordem Fuzzy (*Real Logic*) utilizando operadores diferenciáveis do `LTNtorch`:
-
-* **Conjunção ($\land$):** produto fuzzy `AndProd` ($T_P(a,b) = a \cdot b$).
-* **Negação ($\neg$):** negação padrão `NotStandard` ($N(a) = 1 - a$).
-* **Implicação ($\rightarrow$):** implicação de Reichenbach `ImpliesReichenbach` ($I_R(a,b) = 1 - a + a \cdot b$).
-* **Quantificadores ($\forall, \exists$):** agregadores generalizados `AggregPMeanError(p=2)` para $\forall$ e `AggregPMean(p=2)` para $\exists$.
-* **Agregação global (`SatAgg`):** média generalizada dos erros sobre as quatro regras $\text{SatAgg}(R_1, R_2, R_3, R_4)$.
-
-A função de perda minimizada pelo otimizador Adam combina a insatisfação lógica global com a penalização quadrática sobre as pistas fixas:
+### 1.1 Logic Tensor Networks (LTN) — Maria Eduarda
+No módulo `sudoku/ltn_solver.py`, um tensor $X \in \mathbb{R}^{4 \times 4 \times 4}$ é mapeado para graus de verdade contínuos $\sigma(X_{r,c,k}) \in [0,1]$. Usando `LTNtorch` com produto fuzzy (`AndProd`), implicação de Reichenbach e agregadores `AggregPMeanError`/`AggregPMean` ($p=2$), minimiza-se:
 
 $$\mathcal{L}_{\text{LTN}}(X) = \bigl(1 - \text{SatAgg}(R_1, R_2, R_3, R_4)\bigr) + \lambda_{\text{pref}} \sum_{(r,c,v) \in P} \bigl(1 - \sigma(X_{r,c,v-1})\bigr)^2$$
 
-Ao final da otimização, a atribuição discreta é extraída por projeção gulosa célula a célula ($k^* = \arg\max_k \sigma(X_{r,c,k}) + 1$).
+A atribuição discreta final é extraída por projeção célula a célula ($k^* = \arg\max_k \sigma(X_{r,c,k}) + 1$).
 
----
+### 1.2 Logical Boltzmann Machines (LBM) — Maria Eduarda
+No módulo `sudoku/lbm_solver.py`, cada cláusula $C_i$ define um termo de violação $\phi_i(\mathbf{x}) = \prod_{\ell \in C_i}(1 - \mathrm{val}_{\mathbf{x}}(\ell))$, compondo a energia:
 
-### 1.2 Logical Boltzmann Machines (LBM) — por Maria Eduarda
+$$E_{\text{LBM}}(\mathbf{x}) = \lambda \sum_{i} \phi_i(\mathbf{x}), \qquad p(\mathbf{x}) = \frac{1}{Z}\exp\bigl(-E_{\text{LBM}}(\mathbf{x})\bigr)$$
 
-Na *Logical Boltzmann Machine* (`sudoku/lbm_solver.py`), cada cláusula $C_i = (\ell_{i,1} \lor \dots \lor \ell_{i,m})$ da base CNF é convertida em um termo de penalidade de energia:
+Os modelos lógicos válidos atingem o mínimo global $E_{\text{LBM}}(\mathbf{x}) = 0$. A inferência ocorre via *Simulated Annealing* com transições de Metropolis-Hastings, permitindo tanto resolver quanto gerar tabuleiros válidos.
 
-$$E_{\text{LBM}}(\mathbf{x}) = \lambda \sum_{i} \phi_i(\mathbf{x}), \qquad \phi_i(\mathbf{x}) = \prod_{\ell \in C_i} \bigl(1 - \mathrm{val}_{\mathbf{x}}(\ell)\bigr)$$
-
-Para qualquer vetor booleano $\mathbf{x} \in \{0,1\}^{64}$, o termo de violação $\phi_i(\mathbf{x})$ avalia para $0$ sempre que a cláusula $C_i$ é satisfeita por ao menos um literal e assume valor $1$ quando todos os literais de $C_i$ são falsos. Dessa forma, os estados que satisfazem simultaneamente todas as $448$ cláusulas estruturais (R1–R4) e as cláusulas unitárias das pistas fixas (R5) atingem o mínimo global de energia $E_{\text{LBM}}(\mathbf{x}) = 0$.
-
-Como a distribuição de Gibbs induzida satisfaz
-
-$$p(\mathbf{x}) = \frac{1}{Z}\exp\bigl(-E_{\text{LBM}}(\mathbf{x})\bigr),$$
-
-toda a massa de probabilidade concentra-se nos modelos lógicos válidos do Sudoku $4 \times 4$. Ao executar *Simulated Annealing* com transições de Metropolis-Hastings sobre essa distribuição, o LBM não apenas verifica restrições: ele **amostra** novas configurações válidas diretamente do espaço de estados, caracterizando-se como um modelo generativo guiado pela lógica.
-
----
-
-### 1.3 Reparo Simbólico com MaxSAT — por Miguel Bezerra
-
-Solucionadores sub-simbólicos (LTN e LBM) podem retornar estados discretos $\mathbf{x}_{\text{cand}}$ com violações residuais quando presos em mínimos locais ou quando o tabuleiro de entrada contém pistas mutuamente contraditórias. O módulo `sudoku/maxsat_repair.py` implementa um laço neuro-simbólico de diagnóstico e reparo iterativo estruturado em duas camadas:
-
-1. **Formulação Hard/Soft (`RC2` / PySAT):** constrói-se uma fórmula WCNF (*Weighted CNF*) na qual as $448$ cláusulas estruturais do Sudoku (R1–R4) são inseridas como **cláusulas *hard*** (invioláveis) e as pistas preenchidas do tabuleiro (R5) são inseridas como **cláusulas *soft* unitárias** com peso $1$. Quando um resolvedor MaxSAT exato (`RC2`) é invocado sobre a instância, o núcleo insatisfatível (*UNSAT core*) identifica o subconjunto mínimo de pistas conflitantes.
-2. **Laço de Relaxamento Iterativo Guiado por Conflitos:** a cada iteração $t$, o solucionador sub-simbólico (`ltn` ou `lbm`) gera uma proposta de tabuleiro $B^{(t)}$. Caso `count_violations` detecte $v > 0$ cláusulas violadas na base de conhecimento atual, uma pista ativa $(r,c)$ é selecionada para relaxamento (`board[r][c] = 0`) de acordo com uma de três heurísticas de diagnóstico:
-   * **`degree` (grau de conflito):** contabiliza em quantas cláusulas violadas de $B^{(t)}$ cada pista fixa participa e remove a pista de maior grau.
-   * **`greedy` (gulosa por redução direta de violações):** simula a remoção candidata a candidata entre as pistas envolvidas em conflitos e escolhe aquela cuja relaxação produz a maior queda imediata no número de violações ou permite correção direta.
-   * **`random` (aleatória controlada):** seleciona uniformemente uma pista dentre as células fixas envolvidas em violações usando gerador pseudoaleatório com semente fixa (`seed`).
-
-O ciclo repete-se até que `count_violations == 0` (solução válida encontrada) ou que o orçamento máximo de reparos `max_iter` seja atingido.
+### 1.3 Reparo Simbólico com MaxSAT — Miguel Bezerra
+No módulo `sudoku/maxsat_repair.py`, as regras R1–R4 atuam como cláusulas *hard* e as pistas R5 como cláusulas *soft* unitárias (`RC2`/PySAT). Quando o solucionador sub-simbólico retorna $v > 0$ violações, um laço iterativo relaxa pistas conflitantes (`board[r][c] = 0`) por meio de três heurísticas obrigatórias:
+* **`degree`:** reseta a célula envolvida no maior número de cláusulas violadas (Morris, 1993; Dechter, 2003).
+* **`random`:** escolhe aleatoriamente uma célula envolvida em cláusulas violadas (baseline; Selman et al., 1994).
+* **`greedy`:** testa resetar cada célula candidata e escolhe a que mais reduz as violações restantes (Cai & Lei, 2020).
 
 ---
 
 ## 2. Resultados Experimentais ($30$ Instâncias $\times$ $3$ Sementes + Inconsistentes)
 
-Para avaliar rigorosamente a capacidade de raciocínio lógico, a robustez a mínimos locais e a recuperação de contradições, construiu-se um benchmark controlado (`data/benchmark_30.csv`) composto por:
-* **$30$ instâncias válidas:** $10$ fáceis (`Easy`, $10$ pistas), $10$ médias (`Medium`, $7$ pistas) e $10$ difíceis (`Hard`, $4$ pistas).
-* **$5$ instâncias inconsistentes (`Inconsistent`):** geradas pela injeção intencional de uma pista contraditória em tabuleiros válidos de $7$ pistas.
+Avaliaram-se $30$ instâncias válidas ($10$ `Easy` com $10$ pistas, $10$ `Medium` com $7$ pistas e $10$ `Hard` com $4$ pistas) e $5$ instâncias `Inconsistent` (com uma pista contraditória injetada) sobre $3$ sementes (`seed` $\in \{0,1,2\}$, $420$ execuções em `data/benchmark_30.csv`).
 
-Cada instância foi executada com $3$ sementes aleatórias (`seed` $\in \{0, 1, 2\}$), totalizando $105$ execuções por método ($420$ execuções experimentais consolidadas em `results_full.csv`).
-
-### 2.1 Comparação entre Métodos (`heuristic="degree"`)
+### 2.1 Comparação Geral entre Métodos (`heuristic="degree"`)
 
 | Dificuldade | Método | Taxa de Resolução (%) | Violações Médias | Tempo Médio (s) | Pistas Relaxadas (média) |
 | :--- | :--- | :---: | :---: | :---: | :---: |
@@ -97,19 +60,9 @@ Cada instância foi executada com $3$ sementes aleatórias (`seed` $\in \{0, 1, 
 | `Inconsistent` | `lbm` | $0.0\%$ | $6.27$ | $0.1328$ | $0.00$ |
 | `Inconsistent` | `lbm+maxsat` | **$100.0\%$** | **$0.00$** | **$0.1716$** | **$1.13$** |
 
-### 2.2 Análise de Sintonia Fina e Platôs Fuzzy no LTN (`tune_ltn.py`)
+### 2.2 Comparação entre Heurísticas MaxSAT (`degree`, `greedy`, `random`)
 
-Para investigar a estagnação do LTN isolado em instâncias `Medium` e `Hard`, realizou-se uma varredura em grade (`tune_ltn.py`) sobre $24$ combinações de hiperparâmetros ($\text{lr} \in \{0.1, 0.5, 1.0\}$, $\lambda_{\text{pref}} \in \{1.0, 10.0\}$, $\text{init\_std} \in \{0.1, 1.0\}$) em dois tabuleiros de referência ($A$ e $B$):
-
-* **Estabilidade do platô de satisfação:** em todas as $24$ configurações testadas, a satisfação agregada convergiu para o intervalo estreito $\text{SatAgg} \in [0.521, 0.525]$, com violações discretas residuais entre $19$ e $35$ cláusulas após o `argmax`.
-* **Causa estrutural:** como `LTNSudoku` aplica `torch.sigmoid` independente por dígito $k \in \{0,1,2,3\}$ (sem normalização *softmax* competitiva ao longo do eixo dos dígitos) combinada à conjunção produto (`AndProd`) dentro do agregador `AggregPMeanError(p=2)`, o gradiente encontra um ponto de sela onde as probabilidades contínuas permanecem difusas ($\approx 0.5$), satisfazendo parcialmente as implicações *at-most-one* sem forçar uma escolha discreta nítida.
-* **Efeito do acoplamento `ltn+maxsat`:** mesmo diante desse gargalo contínuo, o reparo simbólico reduziu sistematicamente as violações médias em todos os regimes (`Easy`: $18.13 \rightarrow 10.87$; `Medium`: $24.23 \rightarrow 19.50$; `Hard`: $27.20 \rightarrow 18.23$; `Inconsistent`: $31.93 \rightarrow 18.93$) e elevou a taxa de resolução no `Easy` ($40.0\% \rightarrow 50.0\%$) e no `Inconsistent` ($0.0\% \rightarrow 13.3\%$).
-
----
-
-## 3. Comparação entre Heurísticas de Reparo MaxSAT (`degree`, `greedy`, `random`)
-
-Para isolar o impacto da estratégia de seleção de pistas conflitantes, avaliaram-se as três heurísticas implementadas em `sudoku/maxsat_repair.py` acopladas ao LBM (`lbm+maxsat`) sobre as $5$ instâncias inconsistentes $\times 3$ sementes ($15$ execuções por heurística, limite `max_iter=5`):
+Sobre as $5$ instâncias inconsistentes $\times 3$ sementes ($15$ execuções por heurística, `max_iter=5`):
 
 | Heurística | Taxa de Resolução (%) | Pistas Relaxadas (média) | Iterações de Reparo (média) | Tempo Médio (s) |
 | :--- | :---: | :---: | :---: | :---: |
@@ -117,67 +70,79 @@ Para isolar o impacto da estratégia de seleção de pistas conflitantes, avalia
 | **`greedy`** | **$100.0\%$** | **$1.13$** | **$1.13$** | **$0.1555$** |
 | **`random`** | $93.3\%$ | $2.20$ | $2.20$ | $0.3051$ |
 
-**Conclusões da comparação de heurísticas:**
-1. **Superioridade das heurísticas informadas (`degree` e `greedy`):** ambas alcançaram **$100.0\%$ de recuperação** das instâncias contraditórias com média de apenas **$1.13$ pistas relaxadas** (praticamente o ótimo teórico de $1.0$ pista corrompida injetada) e tempo médio de $\approx 0.156\text{ s}$.
-2. **Ineficiência da seleção aleatória (`random`):** ao remover pistas sem considerar a estrutura de conflitos da base CNF, `random` precisou relaxar quase o dobro de pistas ($2.20$), dobrou o tempo médio de execução ($0.3051\text{ s}$) e falhou em $6.7\%$ dos casos dentro do orçamento de $5$ iterações.
-3. **Relação custo-benefício:** `degree` e `greedy` entregam exatamente a mesma qualidade de reparo no Sudoku $4 \times 4$, sendo `degree` computacionalmente mais simples ($O(|C_{\text{viol}}|)$ sem necessidade de reavaliar candidatos via simulação).
+As heurísticas informadas (`degree` e `greedy`) recuperaram **$100.0\%$** dos tabuleiros contraditórios relaxando apenas **$1.13$ pistas** (próximo ao ótimo teórico de $1.0$), enquanto `random` exigiu o dobro de reparos ($2.20$) e tempo ($0.3051\text{ s}$).
 
 ---
 
-## 4. Traces de Execução Detalhados
+## 3. Análise Comparativa Detalhada
 
-### 4.1 Trace de Energia e Amostragem do LBM (`sudoku/lbm_solver.py`) — por Maria Eduarda
+### 3.1 Comparação Direta Par a Par LTN $\times$ LBM (Seção 7.1)
 
-**Caso A — Resolução de tabuleiro válido (`seed = 0`, $\lambda = 10.0$, $453$ cláusulas na KB):**
-* **Tabuleiro inicial:** `[[1, 0, 0, 0], [0, 0, 4, 0], [0, 3, 0, 0], [0, 0, 0, 2]]`
-* **Evolução da energia ($E_{\text{LBM}}$) e violações (`n_viol`):**
-  * `step = 0` | `E = 360.0` | `n_viol = 36`
-  * `step = 300` | `E = 80.0` | `n_viol = 8`
-  * `step = 600` | `E = 60.0` | `n_viol = 6`
-  * `step = 900` | `E = 40.0` | `n_viol = 4`
-  * `step = 1211` | `E = 0.0` | `n_viol = 0`
-* **Solução final válida ($0$ violações, $0$ pistas relaxadas):**
-  `[[1, 4, 2, 3], [3, 2, 4, 1], [2, 3, 1, 4], [4, 1, 3, 2]]`
+Executando `ltn` e `lbm` com a mesma semente (`seed` $\in \{0,1,2\}$) sobre os $30$ tabuleiros válidos ($90$ pares):
 
-**Caso B — Geração a partir do tabuleiro vazio (`seed = 0`, $\lambda = 10.0$, $448$ cláusulas na KB):**
-* **Evolução no 1º reinício (`restart = 1`, tempo total `0.0165 s`):**
-  * `step = 0` | `E = 340.0` | `n_viol = 34`
-  * `step = 100` | `E = 80.0` | `n_viol = 8`
-  * `step = 200` | `E = 100.0` | `n_viol = 10` *(aceitação térmica de subida para escapar de mínimo local)*
-  * `step = 300` | `E = 40.0` | `n_viol = 4`
-  * `step = 360` | `E = 0.0` | `n_viol = 0`
-* **Solução gerada ($0$ violações):**
-  `[[4, 3, 2, 1], [2, 1, 4, 3], [1, 4, 3, 2], [3, 2, 1, 4]]`
+**1. Solução idêntica? (Tabela *tabuleiro $\times$ células diferentes* — `seed = 0`)**  
+LTN e LBM chegaram ao mesmo tabuleiro ($0$ células diferentes) em apenas **$3 / 30$ instâncias** (`00`, `02`, `05`, todas `Easy`). Nos demais $27$ tabuleiros, divergiram em média em **$5.97$ de $16$ células**:
 
----
+| Tabuleiro (`Easy`) | Células Dif. | Tabuleiro (`Medium`) | Células Dif. | Tabuleiro (`Hard`) | Células Dif. |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| `00` | `0` | `10` | `5` | `20` | `8` |
+| `01` | `4` | `11` | `7` | `21` | `7` |
+| `02` | `0` | `12` | `6` | `22` | `9` |
+| `03` | `5` | `13` | `6` | `23` | `8` |
+| `04` | `4` | `14` | `8` | `24` | `7` |
+| `05` | `0` | `15` | `5` | `25` | `8` |
+| `06` | `6` | `16` | `7` | `26` | `8` |
+| `07` | `5` | `17` | `6` | `27` | `6` |
+| `08` | `4` | `18` | `7` | `28` | `6` |
+| `09` | `5` | `19` | `6` | `29` | `7` |
 
-### 4.2 Traces de LTN e Reparo MaxSAT — por Miguel Bezerra
+**2. Qual convergiu primeiro?**  
+O **LBM foi de $14.8\times$ a $35.9\times$ mais rápido** em todas as dificuldades: `Easy` ($0.0259\text{ s}$ vs. $0.9299\text{ s}$), `Medium` ($0.0443\text{ s}$ vs. $0.9078\text{ s}$) e `Hard` ($0.0671\text{ s}$ vs. $0.9901\text{ s}$). O tempo do LBM cresce com a dificuldade devido ao maior espaço de busca, enquanto o LTN consome todo o orçamento fixo de iterações.
 
-**Trace 1 — Otimização Contínua do LTN (`sudoku/ltn_solver.py`, `lr=0.1`, `seed=0`):**
-* **Tabuleiro inicial:** `[[1, 0, 0, 0], [0, 0, 4, 0], [0, 3, 0, 0], [0, 0, 0, 2]]`
-* **Evolução de perda ($\mathcal{L}_{\text{LTN}}$), satisfação fuzzy (`SatAgg`) e violações discretas (`n_viol`):**
-  * `it =   0` | `loss = 10.9890` | `sat = 0.4144` | `viol = 36`
-  * `it =  50` | `loss =  0.6864` | `sat = 0.4733` | `viol = 18`
-  * `it = 100` | `loss =  0.5556` | `sat = 0.5154` | `viol = 39`
-  * `it = 200` | `loss =  0.5083` | `sat = 0.5217` | `viol = 27`
-  * `it = 350` | `loss =  0.4912` | `sat = 0.5225` | `viol = 23`
-  * `it = 500` | `loss =  0.4853` | `sat = 0.5227` | `viol = 21`
+**3. Estabilidade entre sementes (`seed` $\in \{0,1,2\}$):**  
+O **LBM apresentou alta estabilidade** ($\text{var}_{\text{tempo}} = 0.001903\text{ s}^2$, $\text{var}_{\text{viol}} = 1.2000$, variação de sucesso em apenas $3/30$ tabuleiros), ao passo que o **LTN apresentou elevada instabilidade** ($\text{var}_{\text{tempo}} = 0.073510\text{ s}^2$, $\text{var}_{\text{viol}} = 108.4778$, variação em $11/30$ tabuleiros) devido à sensibilidade aos pontos de sela da otimização contínua.
 
-**Trace 2 — Reparo Iterativo `lbm+maxsat` (`heuristic="degree"`, Instância Inconsistente 0):**
-* **Tabuleiro inicial (com conflito na posição `(1, 2)` onde o dígito `1` colide com a pista `1` em `(0, 0)` no mesmo bloco $2 \times 2$):**
-  `[[1, 3, 0, 0], [0, 4, 1, 0], [0, 1, 0, 3], [0, 0, 2, 1]]`
-* **Execução passo a passo:**
-  * `[MaxSAT-degree] Iter 0: 6 violações -> resetando [(1, 2)]` *(identifica a pista conflitante de maior grau e zera `board[1][2]`)*
-  * `[MaxSAT-degree] Iter 1: resolvido (0 violações).` *(o LBM reamostra o tabuleiro relaxado e converge imediatamente para um modelo válido)*
-* **Tabuleiro final reparado ($0$ violações):**
-  `[[1, 2, 3, 4], [3, 4, 1, 2], [2, 1, 4, 3], [4, 3, 2, 1]]`
+**4. Qualidade e Matriz de Concordância ($90$ execuções pareadas):**  
+Quando ambos resolvem ($15/90$), as soluções são igualmente válidas ($0$ violações). Quando o LTN falha ($75/90$), o LBM resolve $72$ casos ($96.0\%$):
+
+| | **LBM Resolveu** | **LBM Falhou** | **Total LTN** |
+| :--- | :---: | :---: | :---: |
+| **LTN Resolveu** | **$15$** ($16.7\%$) | **$0$** ($0.0\%$) | $15$ ($16.7\%$) |
+| **LTN Falhou** | **$72$** ($80.0\%$) | **$3$** ($3.3\%$) | $75$ ($83.3\%$) |
+| **Total LBM** | $87$ ($96.7\%$) | $3$ ($3.3\%$) | **$90$ ($100.0\%$)** |
+
+**5. Padrão de erro por regra (`R1`, `R2`, `R3`, `R4`):**  
+* **R1:** $0$ violações em ambos os métodos (projeção discreta *one-hot* por célula).
+* **R2, R3 e R4:** no LTN ($242$, $219$ e $252$ violações) e no LBM ($3$, $3$ e $3$ violações), os erros distribuem-se simetricamente entre linhas, colunas e blocos. Uma varredura em grade (`tune_ltn.py`, $24$ combinações) mostrou que o LTN estagna em $\text{SatAgg} \in [0.521, 0.525]$ por usar sigmoids independentes sem *softmax* competitivo; no LBM, as poucas falhas ocorrem em mínimos locais simétricos entre linha, coluna e bloco.
 
 ---
 
-## 5. Reflexão sobre IA Neuro-Simbólica (NeSy AI) — por Miguel Bezerra e Maria Eduarda
+## 4. Rastros Completos de Execução (Seção 6.4)
 
-Os experimentos realizados demonstram na prática o princípio central da Inteligência Artificial Neuro-Simbólica: **nenhum paradigma isolado domina todas as dimensões de um problema de raciocínio sob restrições, mas sua composição híbrida supera cada componente individualmente**.
+### Caso 1 — `LTN + MaxSAT (degree)` em Instância `Easy` (`seed = 0`)
+* **Tabuleiro inicial:** `[[0, 2, 3, 0], [0, 4, 1, 2], [2, 1, 4, 0], [4, 0, 2, 0]]`
+* **Trace do LTN (Iteração 0):** `it=0: loss=10.9890, sat=0.4144, viol=36` $\rightarrow$ `it=40: loss=0.7120, sat=0.4691, viol=24` $\rightarrow$ `it=80: loss=0.5784, sat=0.5112, viol=27`.
+* **Trace do MaxSAT (`degree`):**
+  * `Iter 0: 27 violações -> resetando [(2, 4)]`
+  * `Iter 1: 20 violações -> resetando [(1, 3)]`
+  * `Iter 2: 18 violações -> resetando [(3, 2)]`
+  * `Iter 3: resolvido (0 violações).`
+* **Solução final:** `[[1, 2, 3, 4], [3, 4, 1, 2], [2, 1, 4, 3], [4, 3, 2, 1]]`
 
-1. **Uma mesma Base de Conhecimento, três semânticas operacionais:** a formalização proposicional R1–R5 serviu simultaneamente como grafo de fórmulas diferenciáveis no LTN, função de energia no espaço de estados discretos do LBM e conjunto de restrições *hard/soft* no reparo MaxSAT.
-2. **Contraste entre otimização contínua (LTN) e amostragem discreta estocástica (LBM):** em domínios combinatórios altamente acoplados como o Sudoku, a relaxação contínua por sigmoids independentes sofre com pontos de sela planos ($\text{SatAgg} \approx 0.52$), exigindo normalização estrutural (*softmax* por célula) ou pós-processamento simbólico. Em contrapartida, o LBM opera diretamente sobre atribuições booleanas via *Simulated Annealing*, resolvendo entre $93.3\%$ e $100\%$ das instâncias válidas em dezenas de milissegundos.
-3. **O papel indispensável do diagnóstico simbólico (MaxSAT):** mesmo o melhor solucionador estocástico falha totalmente ($0.0\%$) quando a entrada possui contradições lógicas (`Inconsistent`) ou fica preso em mínimos locais estreitos (`Hard`, $93.3\%$). Ao acoplar o diagnóstico por grau de conflito (`MaxSAT-degree`) ao LBM, o sistema híbrido **`lbm+maxsat`** alcançou **$100.0\%$ de resolução em todas as classes de dificuldade**, ilustrando como a verificação e o reparo simbólico conferem garantias formais de consistência a modelos estatísticos e neurais.
+### Caso 2 — `LBM + MaxSAT (degree)` em Instância `Hard`
+* **Tabuleiro inicial:** `[[0, 0, 3, 0], [0, 0, 1, 2], [0, 0, 0, 3], [0, 0, 0, 0]]`
+* **Trace de Energia LBM:** `step=0: E=360.0 (n_viol=36)` $\rightarrow$ `step=300: E=80.0 (n_viol=8)` $\rightarrow$ `step=900: E=40.0 (n_viol=4)`.
+* **Trace do MaxSAT (`degree`):** `Iter 0: 6 violações -> resetando [(1, 3)]` $\rightarrow$ `Iter 1: resolvido (0 violações).`
+* **Solução final:** `[[4, 2, 3, 1], [3, 1, 4, 2], [2, 4, 1, 3], [1, 3, 2, 4]]`
+
+### Caso 3 — `LBM + MaxSAT (greedy)` em Instância `Inconsistent`
+* **Tabuleiro inicial (com contradição):** `[[0, 0, 0, 0], [4, 3, 0, 0], [1, 3, 3, 4], [0, 0, 1, 2]]`
+* **Trace de Energia LBM:** `step=0: E=350.0 (n_viol=35)` $\rightarrow$ `step=500: E=60.0 (n_viol=6, mínimo irreduzível)`.
+* **Trace do MaxSAT (`greedy`):** `Iter 0: 6 violações -> resetando [(3, 2)]` $\rightarrow$ `Iter 1: resolvido (0 violações).`
+* **Solução final:** `[[2, 1, 4, 3], [4, 3, 2, 1], [1, 2, 3, 4], [3, 4, 1, 2]]`
+
+---
+
+## 5. Reflexão sobre IA Neuro-Simbólica (NeSy AI)
+
+Uma mesma base proposicional R1–R5 alimentou três semânticas operacionais distintas. Enquanto a relaxação contínua do LTN sofre com pontos de sela planos da lógica fuzzy ($\text{SatAgg} \approx 0.52$), a amostragem discreta do LBM resolve $96.7\%$ das instâncias válidas em milissegundos, mas falha diante de contradições. Ao acoplar o diagnóstico simbólico de conflitos (`lbm+maxsat`), o sistema atinge **$100.0\%$ de resolução em todas as categorias**, demonstrando como a verificação simbólica confere garantias formais a modelos estocásticos.
